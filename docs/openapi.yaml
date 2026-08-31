@@ -1,0 +1,220 @@
+openapi: 3.1.0
+info:
+  title: Task Manager REST API
+  version: 1.0.0
+  description: >-
+    Versioned Flask API for creating, prioritising, filtering and completing tasks.
+    All errors use a consistent JSON envelope.
+servers:
+  - url: http://127.0.0.1:5000/api/v1
+    description: Local development
+tags:
+  - name: Service
+  - name: Tasks
+paths:
+  /:
+    get:
+      tags: [Service]
+      summary: Discover service endpoints
+      responses:
+        "200":
+          description: Service metadata
+  /health:
+    get:
+      tags: [Service]
+      summary: Check API and database readiness
+      responses:
+        "200":
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, const: ok}
+                  database: {type: string, const: available}
+                  service: {type: string, const: task-manager-api}
+                  version: {type: string, example: 1.0.0}
+        "503":
+          description: Database is unavailable
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: List, filter, search, sort and paginate tasks
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: per_page, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/TaskStatus"}}
+        - {name: priority, in: query, schema: {$ref: "#/components/schemas/TaskPriority"}}
+        - {name: q, in: query, schema: {type: string, maxLength: 100}}
+        - {name: overdue, in: query, schema: {type: boolean}}
+        - {name: sort, in: query, schema: {type: string, enum: [id, title, due_date, created_at, updated_at], default: created_at}}
+        - {name: order, in: query, schema: {type: string, enum: [asc, desc], default: desc}}
+      responses:
+        "200":
+          description: Paginated task collection
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskListResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+    post:
+      tags: [Tasks]
+      summary: Create a task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskCreate"}
+      responses:
+        "201":
+          description: Task created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /tasks/{task_id}:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema: {type: integer, minimum: 1}
+    get:
+      tags: [Tasks]
+      summary: Retrieve one task
+      responses:
+        "200":
+          description: Task found
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskResponse"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      tags: [Tasks]
+      summary: Replace all editable task fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskCreate"}
+      responses:
+        "200":
+          description: Task replaced
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Tasks]
+      summary: Update selected task fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TaskPatch"}
+      responses:
+        "200":
+          description: Task updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Tasks]
+      summary: Delete a task permanently
+      responses:
+        "204": {description: Task deleted}
+        "404": {$ref: "#/components/responses/NotFound"}
+components:
+  schemas:
+    TaskStatus:
+      type: string
+      enum: [todo, in_progress, completed]
+    TaskPriority:
+      type: string
+      enum: [low, medium, high]
+    TaskCreate:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 120, example: Prepare weekly report}
+        description: {type: [string, "null"], maxLength: 1000, example: Summarise delivery metrics}
+        status: {$ref: "#/components/schemas/TaskStatus"}
+        priority: {$ref: "#/components/schemas/TaskPriority"}
+        due_date: {type: [string, "null"], format: date, example: 2030-01-31}
+        completed:
+          type: boolean
+          deprecated: true
+          description: Backward-compatible alias that maps to status.
+    TaskPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 120}
+        description: {type: [string, "null"], maxLength: 1000}
+        status: {$ref: "#/components/schemas/TaskStatus"}
+        priority: {$ref: "#/components/schemas/TaskPriority"}
+        due_date: {type: [string, "null"], format: date}
+        completed:
+          type: boolean
+          deprecated: true
+          description: Backward-compatible alias that maps to status.
+    Task:
+      allOf:
+        - $ref: "#/components/schemas/TaskCreate"
+        - type: object
+          required: [id, title, description, status, priority, completed, created_at, updated_at]
+          properties:
+            id: {type: integer, example: 1}
+            completed: {type: boolean}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+            completed_at: {type: [string, "null"], format: date-time}
+    TaskResponse:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: "#/components/schemas/Task"}
+    Pagination:
+      type: object
+      required: [page, per_page, total_items, total_pages, has_next, has_previous]
+      properties:
+        page: {type: integer}
+        per_page: {type: integer}
+        total_items: {type: integer}
+        total_pages: {type: integer}
+        has_next: {type: boolean}
+        has_previous: {type: boolean}
+    TaskListResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: {$ref: "#/components/schemas/Task"}
+        pagination: {$ref: "#/components/schemas/Pagination"}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string, example: validation_error}
+            message: {type: string, example: One or more fields are invalid.}
+            details: {type: object, additionalProperties: true}
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: Task not found
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
